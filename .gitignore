@@ -1,0 +1,31 @@
+# Build & IDE Artifacts
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+captures/
+*.hprof
+
+# Android Packages & Keys (shipped via GitHub Releases)
+*.apk
+*.aab
+*.ap_
+*.jks
+*.keystore
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# Blender Backups
+*.blend1
+*.blend2
+
+# Local Secrets / Account Config & OS Files
+.vscode/github-accounts.json
+.DS_Store
+Thumbs.db
+desktop.ini
