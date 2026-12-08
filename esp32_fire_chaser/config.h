@@ -56,6 +56,25 @@
 #define SERVO_MAX_ANGLE      135   // Right spray limit
 #define SERVO_STEP_DELAY_MS  20    // Non-blocking sweep step speed
 
+// Motor Control / Skid-Steer Turning Defaults (LEDC PWM on IN1-IN4; ENA/ENB jumpered 5V)
+#define MOTOR_PWM_FREQ_HZ       1000  // 1 kHz hardware LEDC PWM on IN1-IN4 (zero rewiring)
+#define MOTOR_PWM_RES_BITS      8     // 8-bit duty (0..256 full-on)
+#define DIFF_ARC_PURE_PCT       35    // Inner channel forward % on pure LEFT/RIGHT or AUTO steer
+#define DIFF_ARC_DIAG_PCT       55    // Inner channel % on diagonal FWD+LEFT / BACK+LEFT
+#define WIGGLE_PULSE_MS         240   // Half-cycle pulse duration (ms) for K-turn wiggle
+#define MOTOR_BRAKE_SENTINEL    127   // Sentinel value indicating active H-bridge short-brake (HIGH/HIGH)
+
+// Selectable 4WD Turning Logic Profiles (Persisted in ESP32 NVS Flash)
+enum TurningLogic {
+    TURN_DIFF_ARC     = 0, // PWM differential arc: both sides roll, zero static scrub stall
+    TURN_PIVOT_COAST  = 1, // Single-side drive, inner channel floats (IN=LOW/LOW)
+    TURN_PIVOT_BRAKE  = 2, // Single-side drive, inner channel short-brakes (IN=HIGH/HIGH)
+    TURN_WIGGLE_KTURN = 3, // Alternating fwd-swing / rev-swing K-turn pulses
+    TURN_SKID_SPIN    = 4  // Classic counter-rotation (-100% / +100%)
+};
+
+#define DEFAULT_TURN_LOGIC      TURN_DIFF_ARC
+
 // Escalation Policies
 enum EscalationPolicy {
     ESCALATION_OPTION_1 = 0, // Keep pumping in place + alert app & sound buzzer + await manual control

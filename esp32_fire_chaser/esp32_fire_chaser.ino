@@ -14,6 +14,7 @@ struct RuntimeConfig {
     bool invertLeft;
     bool invertRight;
     bool swapChannels;
+    TurningLogic turnLogic;
     uint16_t retreatMs;
     uint16_t heartbeatTimeoutMs;
     bool relayActiveLow;
@@ -31,6 +32,7 @@ RuntimeConfig cfg = {
     false,                  // invertLeft
     false,                  // invertRight
     false,                  // swapChannels
+    DEFAULT_TURN_LOGIC,     // turnLogic
     DEFAULT_RETREAT_MS,     // retreatMs
     DEFAULT_HEARTBEAT_MS,   // heartbeatTimeoutMs
     DEFAULT_RELAY_ACTIVE_LOW,
@@ -95,6 +97,30 @@ bool manualLeft = false;
 bool manualRight = false;
 
 // =========================================================================
+// TURNING LOGIC STRING / ENUM MAPPING
+// =========================================================================
+
+const char* turningLogicToStr(TurningLogic logic) {
+    switch (logic) {
+        case TURN_PIVOT_COAST:  return "PIVOT_COAST";
+        case TURN_PIVOT_BRAKE:  return "PIVOT_BRAKE";
+        case TURN_WIGGLE_KTURN: return "WIGGLE_KTURN";
+        case TURN_SKID_SPIN:    return "SKID_SPIN";
+        case TURN_DIFF_ARC:
+        default:                return "DIFF_ARC";
+    }
+}
+
+TurningLogic parseTurningLogic(const char* str) {
+    if (!str) return DEFAULT_TURN_LOGIC;
+    if (strcmp(str, "PIVOT_COAST") == 0)  return TURN_PIVOT_COAST;
+    if (strcmp(str, "PIVOT_BRAKE") == 0)  return TURN_PIVOT_BRAKE;
+    if (strcmp(str, "WIGGLE_KTURN") == 0) return TURN_WIGGLE_KTURN;
+    if (strcmp(str, "SKID_SPIN") == 0)    return TURN_SKID_SPIN;
+    return TURN_DIFF_ARC;
+}
+
+// =========================================================================
 // NVS PERSISTENCE HELPERS
 // =========================================================================
 
@@ -103,6 +129,8 @@ void loadConfigFromNvs() {
     cfg.invertLeft         = prefs.getBool("inv_l", false);
     cfg.invertRight        = prefs.getBool("inv_r", false);
     cfg.swapChannels       = prefs.getBool("swap_lr", false);
+    uint8_t turnRaw        = prefs.getUChar("turn_logic", (uint8_t)DEFAULT_TURN_LOGIC);
+    cfg.turnLogic          = (turnRaw <= (uint8_t)TURN_SKID_SPIN) ? (TurningLogic)turnRaw : DEFAULT_TURN_LOGIC;
     cfg.retreatMs          = prefs.getUShort("retreat_ms", DEFAULT_RETREAT_MS);
     cfg.heartbeatTimeoutMs = prefs.getUShort("hb_ms", DEFAULT_HEARTBEAT_MS);
     cfg.relayActiveLow     = prefs.getBool("relay_low", DEFAULT_RELAY_ACTIVE_LOW);
@@ -125,6 +153,7 @@ void saveConfigToNvs() {
     prefs.putBool("inv_l", cfg.invertLeft);
     prefs.putBool("inv_r", cfg.invertRight);
     prefs.putBool("swap_lr", cfg.swapChannels);
+    prefs.putUChar("turn_logic", (uint8_t)cfg.turnLogic);
     prefs.putUShort("retreat_ms", cfg.retreatMs);
     prefs.putUShort("hb_ms", cfg.heartbeatTimeoutMs);
     prefs.putBool("relay_low", cfg.relayActiveLow);
@@ -140,23 +169,49 @@ void saveConfigToNvs() {
 }
 
 // =========================================================================
-// MOTOR CONTROL PRIMITIVES (4-PIN DIGITAL IN1-IN4; ENA/ENB JUMPERED 5V)
+// MOTOR CONTROL PRIMITIVES (4-PIN LEDC PWM IN1-IN4; ENA/ENB JUMPERED 5V)
 // =========================================================================
 
-void setupMotors() {
-    pinMode(PIN_MOTOR_IN1, OUTPUT);
-    pinMode(PIN_MOTOR_IN2, OUTPUT);
-    pinMode(PIN_MOTOR_IN3, OUTPUT);
-    pinMode(PIN_MOTOR_IN4, OUTPUT);
-    digitalWrite(PIN_MOTOR_IN1, LOW);
-    digitalWrite(PIN_MOTOR_IN2, LOW);
-    digitalWrite(PIN_MOTOR_IN3, LOW);
-    digitalWrite(PIN_MOTOR_IN4, LOW);
+static int8_t clampMotorCmd(int8_t v) {
+    if (v == MOTOR_BRAKE_SENTINEL) return MOTOR_BRAKE_SENTINEL;
+    return (int8_t)constrain((int)v, -100, 100);
 }
 
-void setMotors(int8_t leftDir, int8_t rightDir) {
-    int8_t outLeft = constrain((int)leftDir, -1, 1);
-    int8_t outRight = constrain((int)rightDir, -1, 1);
+static void driveL298nPair(uint8_t pinFwd, uint8_t pinRev, int8_t cmd, uint32_t &dutyFwd, uint32_t &dutyRev) {
+    const uint32_t maxDuty = (1UL << MOTOR_PWM_RES_BITS); // 256 = true 100% HIGH in esp32 core 4.0
+    if (cmd == MOTOR_BRAKE_SENTINEL) {
+        dutyFwd = maxDuty;
+        dutyRev = maxDuty;
+    } else if (cmd > 0) {
+        dutyFwd = (maxDuty * (uint32_t)cmd) / 100UL;
+        dutyRev = 0;
+    } else if (cmd < 0) {
+        dutyFwd = 0;
+        dutyRev = (maxDuty * (uint32_t)(-cmd)) / 100UL;
+    } else {
+        dutyFwd = 0;
+        dutyRev = 0;
+    }
+    ledcWrite(pinFwd, dutyFwd);
+    ledcWrite(pinRev, dutyRev);
+}
+
+void setupMotors() {
+    // Channels 8..11 sit in LEDC group 1 (separate timers from ESP32Servo timers 0..1)
+    ledcAttachChannel(PIN_MOTOR_IN1, MOTOR_PWM_FREQ_HZ, MOTOR_PWM_RES_BITS, 8);
+    ledcAttachChannel(PIN_MOTOR_IN2, MOTOR_PWM_FREQ_HZ, MOTOR_PWM_RES_BITS, 9);
+    ledcAttachChannel(PIN_MOTOR_IN3, MOTOR_PWM_FREQ_HZ, MOTOR_PWM_RES_BITS, 10);
+    ledcAttachChannel(PIN_MOTOR_IN4, MOTOR_PWM_FREQ_HZ, MOTOR_PWM_RES_BITS, 11);
+    ledcWrite(PIN_MOTOR_IN1, 0);
+    ledcWrite(PIN_MOTOR_IN2, 0);
+    ledcWrite(PIN_MOTOR_IN3, 0);
+    ledcWrite(PIN_MOTOR_IN4, 0);
+}
+
+// Accepts -100..+100 (percent throttle per channel) or MOTOR_BRAKE_SENTINEL (127 = active short brake)
+void setMotors(int8_t leftCmd, int8_t rightCmd) {
+    int8_t outLeft = clampMotorCmd(leftCmd);
+    int8_t outRight = clampMotorCmd(rightCmd);
 
     if (cfg.swapChannels) {
         int8_t tmp = outLeft;
@@ -164,31 +219,83 @@ void setMotors(int8_t leftDir, int8_t rightDir) {
         outRight = tmp;
     }
 
-    if (cfg.invertLeft)  outLeft  = -outLeft;
-    if (cfg.invertRight) outRight = -outRight;
+    if (cfg.invertLeft && outLeft != MOTOR_BRAKE_SENTINEL)   outLeft  = -outLeft;
+    if (cfg.invertRight && outRight != MOTOR_BRAKE_SENTINEL) outRight = -outRight;
 
-    // Left channel: IN1 / IN2
-    uint8_t in1 = (outLeft > 0) ? HIGH : LOW;
-    uint8_t in2 = (outLeft < 0) ? HIGH : LOW;
-    digitalWrite(PIN_MOTOR_IN1, in1);
-    digitalWrite(PIN_MOTOR_IN2, in2);
-
-    // Right channel: IN3 / IN4
-    uint8_t in3 = (outRight > 0) ? HIGH : LOW;
-    uint8_t in4 = (outRight < 0) ? HIGH : LOW;
-    digitalWrite(PIN_MOTOR_IN3, in3);
-    digitalWrite(PIN_MOTOR_IN4, in4);
+    uint32_t d1 = 0, d2 = 0, d3 = 0, d4 = 0;
+    driveL298nPair(PIN_MOTOR_IN1, PIN_MOTOR_IN2, outLeft,  d1, d2);
+    driveL298nPair(PIN_MOTOR_IN3, PIN_MOTOR_IN4, outRight, d3, d4);
 
     appliedLeftDir = outLeft;
     appliedRightDir = outRight;
-    appliedInPinsMask = (in1 ? 1 : 0) | (in2 ? 2 : 0) | (in3 ? 4 : 0) | (in4 ? 8 : 0);
+    appliedInPinsMask = (d1 > 0 ? 1 : 0) | (d2 > 0 ? 2 : 0) | (d3 > 0 ? 4 : 0) | (d4 > 0 ? 8 : 0);
 }
 
-void driveForward()  { setMotors( 1,  1); }
-void driveBackward() { setMotors(-1, -1); }
-void turnLeft()      { setMotors(-1,  1); } // Skid turn left in place
-void turnRight()     { setMotors( 1, -1); } // Skid turn right in place
-void stopMotors()    { setMotors( 0,  0); }
+void driveForward()  { setMotors( 100,  100); }
+void driveBackward() { setMotors(-100, -100); }
+void stopMotors()    { setMotors(   0,    0); }
+
+// Unified turning engine used by both AUTO flame tracking and MANUAL cockpit steering.
+// turnDir: -1 = Turn Left, +1 = Turn Right
+void applyTurn(int8_t turnDir, bool forwardHeld, bool backHeld) {
+    int8_t innerCmd = 0;
+    int8_t outerCmd = backHeld ? -100 : 100;
+
+    if (forwardHeld && !backHeld) {
+        switch (cfg.turnLogic) {
+            case TURN_DIFF_ARC:   innerCmd = DIFF_ARC_DIAG_PCT; break;
+            case TURN_PIVOT_BRAKE: innerCmd = MOTOR_BRAKE_SENTINEL; break;
+            default:              innerCmd = 0; break;
+        }
+    } else if (backHeld && !forwardHeld) {
+        switch (cfg.turnLogic) {
+            case TURN_DIFF_ARC:   innerCmd = -DIFF_ARC_DIAG_PCT; break;
+            case TURN_PIVOT_BRAKE: innerCmd = MOTOR_BRAKE_SENTINEL; break;
+            default:              innerCmd = 0; break;
+        }
+    } else {
+        // Stationary LEFT/RIGHT press OR Autonomous flame-vector steering
+        switch (cfg.turnLogic) {
+            case TURN_DIFF_ARC:
+                innerCmd = DIFF_ARC_PURE_PCT;
+                outerCmd = 100;
+                break;
+            case TURN_PIVOT_COAST:
+                innerCmd = 0;
+                outerCmd = 100;
+                break;
+            case TURN_PIVOT_BRAKE:
+                innerCmd = MOTOR_BRAKE_SENTINEL;
+                outerCmd = 100;
+                break;
+            case TURN_WIGGLE_KTURN: {
+                // Alternate fwd-swing on outer side with rev-swing on inner side so the chassis rotates without all-wheel counter-stall
+                bool fwdPhase = ((millis() / WIGGLE_PULSE_MS) % 2) == 0;
+                if (fwdPhase) {
+                    innerCmd = 0;
+                    outerCmd = 100;
+                } else {
+                    innerCmd = -100;
+                    outerCmd = 0;
+                }
+                break;
+            }
+            case TURN_SKID_SPIN:
+                innerCmd = -100;
+                outerCmd = 100;
+                break;
+        }
+    }
+
+    if (turnDir < 0) {
+        setMotors(innerCmd, outerCmd);
+    } else {
+        setMotors(outerCmd, innerCmd);
+    }
+}
+
+void turnLeft()  { applyTurn(-1, false, false); }
+void turnRight() { applyTurn( 1, false, false); }
 
 // =========================================================================
 // ACTUATORS: PUMP RELAY, BUZZER, AND NOZZLE SERVO
@@ -399,7 +506,7 @@ void runAutonomousStateMachine() {
 }
 
 // =========================================================================
-// MANUAL REMOTE CONTROLLER (4-PIN DIGITAL PIVOT + SKID STEERING)
+// MANUAL REMOTE CONTROLLER (4-PIN CONFIGURABLE TURNING LOGIC)
 // =========================================================================
 
 void runManualControl() {
@@ -409,26 +516,19 @@ void runManualControl() {
         return;
     }
 
-    if (manualFwd && !manualBack) {
-        if (manualLeft && !manualRight) {
-            setMotors(0, 1);   // Forward-Left pivot turn
-        } else if (manualRight && !manualLeft) {
-            setMotors(1, 0);   // Forward-Right pivot turn
-        } else {
-            driveForward();
-        }
-    } else if (manualBack && !manualFwd) {
-        if (manualLeft && !manualRight) {
-            setMotors(0, -1);  // Reverse-Left pivot turn
-        } else if (manualRight && !manualLeft) {
-            setMotors(-1, 0);  // Reverse-Right pivot turn
-        } else {
-            driveBackward();
-        }
-    } else if (manualLeft && !manualRight) {
-        turnLeft();
-    } else if (manualRight && !manualLeft) {
-        turnRight();
+    bool fwd   = manualFwd && !manualBack;
+    bool back  = manualBack && !manualFwd;
+    bool left  = manualLeft && !manualRight;
+    bool right = manualRight && !manualLeft;
+
+    if (left) {
+        applyTurn(-1, fwd, back);
+    } else if (right) {
+        applyTurn( 1, fwd, back);
+    } else if (fwd) {
+        driveForward();
+    } else if (back) {
+        driveBackward();
     } else {
         stopMotors();
     }
@@ -490,6 +590,7 @@ void sendConfigSync(int8_t clientNum, const char* msgType) {
     doc["invert_left"]      = cfg.invertLeft;
     doc["invert_right"]     = cfg.invertRight;
     doc["swap_channels"]    = cfg.swapChannels;
+    doc["turn_logic"]       = turningLogicToStr(cfg.turnLogic);
     doc["retreat_ms"]       = cfg.retreatMs;
     doc["heartbeat_ms"]     = cfg.heartbeatTimeoutMs;
     doc["relay_active_low"] = cfg.relayActiveLow;
@@ -544,6 +645,7 @@ void broadcastTelemetry() {
     doc["l_dir"]         = appliedLeftDir;
     doc["r_dir"]         = appliedRightDir;
     doc["in_pins"]       = appliedInPinsMask;
+    doc["turn_logic"]    = turningLogicToStr(cfg.turnLogic);
     doc["relay_pin"]     = digitalRead(PIN_RELAY_PUMP);
     doc["buzzer_active"] = (cfg.buzzerEnabled && buzzerState && isAlarmTriggered && !isAlarmSilenced);
     doc["pump_run_s"]    = isPumpActive ? (roundf((millis() - pumpStartTime) / 100.0f) / 10.0f) : 0.0f;
@@ -621,6 +723,9 @@ void handleWebSocketMessage(uint8_t num, uint8_t *payload, size_t length) {
         if (doc["invert_left"].is<bool>())      cfg.invertLeft   = doc["invert_left"].as<bool>();
         if (doc["invert_right"].is<bool>())     cfg.invertRight  = doc["invert_right"].as<bool>();
         if (doc["swap_channels"].is<bool>())    cfg.swapChannels = doc["swap_channels"].as<bool>();
+        if (doc["turn_logic"].is<const char*>()) {
+            cfg.turnLogic = parseTurningLogic(doc["turn_logic"].as<const char*>());
+        }
         if (doc["retreat_ms"].is<int>())        cfg.retreatMs    = constrain(doc["retreat_ms"].as<int>(), 400, 3000);
         if (doc["heartbeat_ms"].is<int>())      cfg.heartbeatTimeoutMs = constrain(doc["heartbeat_ms"].as<int>(), 500, 3000);
         if (doc["relay_active_low"].is<bool>()) {
