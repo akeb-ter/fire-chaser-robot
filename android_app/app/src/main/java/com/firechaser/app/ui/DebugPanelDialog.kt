@@ -243,8 +243,8 @@ private fun ActuatorsDebugTable(telemetry: RobotTelemetry, settings: AppSettings
                 ("L298N Enable" to 1.2f) to ThemeTokens.TextPrimary,
                 ("ENA / ENB" to 1.0f) to ThemeTokens.TextSecondary,
                 ("+5V Jumper" to 1.0f) to ThemeTokens.AccentSafe,
-                ("4-Pin Digital" to 1.0f) to ThemeTokens.TextMuted,
-                ("ENABLED" to 0.9f) to ThemeTokens.AccentSafe
+                ("LEDC 1kHz PWM" to 1.0f) to ThemeTokens.TextMuted,
+                (telemetry.turningLogic to 0.9f) to ThemeTokens.AccentCyan
             )
         )
         TableDataRow(
@@ -431,9 +431,10 @@ private fun classifyFlame(raw: Int): Pair<String, Color> = when {
 }
 
 private fun dirLabel(dir: Int): String = when {
-    dir > 0 -> "FWD (+1)"
-    dir < 0 -> "REV (-1)"
-    else -> "STOP (0)"
+    dir == 127 -> "BRAKE"
+    dir > 0 -> "FWD (+${dir}%)"
+    dir < 0 -> "REV (${dir}%)"
+    else -> "COAST (0)"
 }
 
 private fun bitStr(high: Boolean): String = if (high) "1" else "0"

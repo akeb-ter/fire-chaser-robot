@@ -31,10 +31,11 @@ fun SettingsDialog(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
 
-    // Motor Driver State (4-Pin IN1-IN4)
+    // Motor Driver State (4-Pin IN1-IN4 LEDC/Digital)
     var invertLeft by remember(currentSettings) { mutableStateOf(currentSettings.invertLeftMotors) }
     var invertRight by remember(currentSettings) { mutableStateOf(currentSettings.invertRightMotors) }
     var swapChannels by remember(currentSettings) { mutableStateOf(currentSettings.swapMotorChannels) }
+    var turningLogic by remember(currentSettings) { mutableStateOf(currentSettings.turningLogic) }
     var retreatMs by remember(currentSettings) { mutableFloatStateOf(currentSettings.retreatDurationMs.toFloat()) }
     var heartbeatMs by remember(currentSettings) { mutableFloatStateOf(currentSettings.heartbeatTimeoutMs.toFloat()) }
 
@@ -150,12 +151,33 @@ fun SettingsDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "L298N Mode: 4-Pin Digital Control (IN1=27, IN2=16, IN3=17, IN4=18 â€¢ ENA/ENB jumpered to +5V). Diagonal turns pivot single-side cleanly.",
+                                    text = "L298N Mode: 4-Pin LEDC/Digital Control (IN1=27, IN2=16, IN3=17, IN4=18 | ENA/ENB jumpered to +5V). Zero rewiring needed.",
                                     color = ThemeTokens.TextSecondary,
                                     fontSize = 11.sp,
                                     modifier = Modifier.padding(10.dp)
                                 )
                             }
+
+                            Text(
+                                text = "4WD Skid-Steer Turning Logic (AUTO + MANUAL)",
+                                color = ThemeTokens.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TurningLogic.entries.forEach { option ->
+                                    PolarityChoiceCard(
+                                        title = option.label,
+                                        subtitle = option.description,
+                                        selected = turningLogic == option,
+                                        onClick = { turningLogic = option },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = ThemeTokens.BorderSubtle)
 
                             SettingSwitchRow(
                                 title = "Invert Left Motors Polarity",
@@ -387,6 +409,7 @@ fun SettingsDialog(
                                     invertLeftMotors = invertLeft,
                                     invertRightMotors = invertRight,
                                     swapMotorChannels = swapChannels,
+                                    turningLogic = turningLogic,
                                     retreatDurationMs = (retreatMs.roundToInt() / 100) * 100,
                                     heartbeatTimeoutMs = (heartbeatMs.roundToInt() / 100) * 100,
                                     relayActiveLow = relayActiveLow,

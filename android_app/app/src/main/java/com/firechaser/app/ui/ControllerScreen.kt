@@ -600,15 +600,15 @@ private fun CenterTacticalConsole(
                     }
 
                     val driveLabel = when {
-                        driveState.forward && driveState.left -> "PIVOT FWD-L"
-                        driveState.forward && driveState.right -> "PIVOT FWD-R"
-                        driveState.backward && driveState.left -> "PIVOT REV-L"
-                        driveState.backward && driveState.right -> "PIVOT REV-R"
-                        driveState.forward -> "FORWARD"
-                        driveState.backward -> "REVERSE"
-                        driveState.left -> "SKID LEFT"
-                        driveState.right -> "SKID RIGHT"
-                        else -> "L:${dirText(telemetry.leftMotorDir)} R:${dirText(telemetry.rightMotorDir)}"
+                        driveState.forward && driveState.left -> "TURN FWD-L (${telemetry.turningLogic})"
+                        driveState.forward && driveState.right -> "TURN FWD-R (${telemetry.turningLogic})"
+                        driveState.backward && driveState.left -> "TURN REV-L (${telemetry.turningLogic})"
+                        driveState.backward && driveState.right -> "TURN REV-R (${telemetry.turningLogic})"
+                        driveState.forward -> "FORWARD (+100%)"
+                        driveState.backward -> "REVERSE (-100%)"
+                        driveState.left -> "LEFT (${telemetry.turningLogic})"
+                        driveState.right -> "RIGHT (${telemetry.turningLogic})"
+                        else -> "L:${dirText(telemetry.leftMotorDir)} R:${dirText(telemetry.rightMotorDir)} [${telemetry.turningLogic}]"
                     }
                     Text(
                         text = "DRIVE: $driveLabel",
@@ -731,7 +731,8 @@ private fun SensorIntensityCard(
 }
 
 private fun dirText(dir: Int): String = when {
-    dir > 0 -> "FWD"
-    dir < 0 -> "REV"
+    dir == 127 -> "BRK"
+    dir > 0 -> "+${dir}%"
+    dir < 0 -> "${dir}%"
     else -> "STP"
 }

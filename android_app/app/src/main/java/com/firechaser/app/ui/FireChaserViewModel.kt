@@ -82,10 +82,12 @@ class FireChaserViewModel(application: Application) : AndroidViewModel(applicati
         syncTimeoutJob?.cancel()
         val current = _settings.value
         val escStr = json.optString("escalation", if (current.escalation == EscalationOption.OPTION_2) "OPTION_2" else "OPTION_1")
+        val turnStr = json.optString("turn_logic", current.turningLogic.wireValue)
         val merged = current.copy(
             invertLeftMotors = json.optBoolean("invert_left", current.invertLeftMotors),
             invertRightMotors = json.optBoolean("invert_right", current.invertRightMotors),
             swapMotorChannels = json.optBoolean("swap_channels", current.swapMotorChannels),
+            turningLogic = TurningLogic.fromWire(turnStr),
             retreatDurationMs = json.optInt("retreat_ms", current.retreatDurationMs),
             heartbeatTimeoutMs = json.optInt("heartbeat_ms", current.heartbeatTimeoutMs),
             relayActiveLow = json.optBoolean("relay_active_low", current.relayActiveLow),
@@ -113,6 +115,7 @@ class FireChaserViewModel(application: Application) : AndroidViewModel(applicati
             invertLeftMotors = prefs.getBoolean("inv_left", false),
             invertRightMotors = prefs.getBoolean("inv_right", false),
             swapMotorChannels = prefs.getBoolean("swap_lr", false),
+            turningLogic = TurningLogic.fromWire(prefs.getString("turn_logic", TurningLogic.DIFF_ARC.wireValue)),
             retreatDurationMs = prefs.getInt("retreat_ms", 1200),
             heartbeatTimeoutMs = prefs.getInt("hb_ms", 1200),
             relayActiveLow = prefs.getBoolean("relay_low", true),
@@ -136,6 +139,7 @@ class FireChaserViewModel(application: Application) : AndroidViewModel(applicati
             putBoolean("inv_left", s.invertLeftMotors)
             putBoolean("inv_right", s.invertRightMotors)
             putBoolean("swap_lr", s.swapMotorChannels)
+            putString("turn_logic", s.turningLogic.wireValue)
             putInt("retreat_ms", s.retreatDurationMs)
             putInt("hb_ms", s.heartbeatTimeoutMs)
             putBoolean("relay_low", s.relayActiveLow)

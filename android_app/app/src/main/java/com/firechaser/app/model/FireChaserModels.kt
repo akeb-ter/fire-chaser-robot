@@ -12,6 +12,43 @@ enum class EscalationOption {
     OPTION_2  // Auto-retreat to safe distance + alarm + manual handover
 }
 
+enum class TurningLogic(
+    val wireValue: String,
+    val label: String,
+    val description: String
+) {
+    DIFF_ARC(
+        wireValue = "DIFF_ARC",
+        label = "Differential Arc (PWM)",
+        description = "Both sides roll forward (35%/100% turn, 55%/100% diag) to avoid 4WD scrub stall"
+    ),
+    PIVOT_COAST(
+        wireValue = "PIVOT_COAST",
+        label = "Pivot Coast (0% / +100%)",
+        description = "Inside wheels float (IN=LOW/LOW) while outside wheels drive full speed"
+    ),
+    PIVOT_BRAKE(
+        wireValue = "PIVOT_BRAKE",
+        label = "Pivot Active Brake (BRK / +100%)",
+        description = "Shorts inside motors (IN=HIGH/HIGH) to anchor pivot point cleanly"
+    ),
+    WIGGLE_KTURN(
+        wireValue = "WIGGLE_KTURN",
+        label = "K-Turn Wiggle (240ms Pulse)",
+        description = "Alternates fwd & rev swing pivots to rotate without stalling all 4 wheels"
+    ),
+    SKID_SPIN(
+        wireValue = "SKID_SPIN",
+        label = "Skid Spin (-100% / +100%)",
+        description = "Classic counter-rotation in place (best for slick tiles or taped rear tires)"
+    );
+
+    companion object {
+        fun fromWire(raw: String?): TurningLogic =
+            entries.firstOrNull { it.wireValue == raw } ?: DIFF_ARC
+    }
+}
+
 enum class ConfigSyncState {
     IDLE,
     SYNCING,
@@ -33,10 +70,11 @@ data class RobotTelemetry(
     val fireDurationSec: Float = 0.0f,
     val isAlarmTriggered: Boolean = false,
     val escalation: String = "OPTION_1",
-    // Hardware & diagnostic state (4-pin L298N IN1-IN4 + NVS/Network)
+    // Hardware & diagnostic state (4-pin L298N IN1-IN4 LEDC/Digital + NVS/Network)
     val leftMotorDir: Int = 0,
     val rightMotorDir: Int = 0,
     val inPinsMask: Int = 0,
+    val turningLogic: String = "DIFF_ARC",
     val relayPinHigh: Boolean = true,
     val buzzerActive: Boolean = false,
     val pumpRunSec: Float = 0.0f,
@@ -62,10 +100,11 @@ data class DriveDirectionState(
 )
 
 data class AppSettings(
-    // Motor Driver (4-Pin Digital IN1-IN4; ENA/ENB jumpered 5V)
+    // Motor Driver (4-Pin LEDC/Digital IN1-IN4; ENA/ENB jumpered 5V)
     val invertLeftMotors: Boolean = false,
     val invertRightMotors: Boolean = false,
     val swapMotorChannels: Boolean = false,
+    val turningLogic: TurningLogic = TurningLogic.DIFF_ARC,
     val retreatDurationMs: Int = 1200,
     val heartbeatTimeoutMs: Int = 1200,
     // Relay & Pump / Triggers

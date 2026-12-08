@@ -277,6 +277,7 @@ class Esp32WebSocketClient(
                         leftMotorDir = json.optInt("l_dir", 0),
                         rightMotorDir = json.optInt("r_dir", 0),
                         inPinsMask = json.optInt("in_pins", 0),
+                        turningLogic = json.optString("turn_logic", "DIFF_ARC"),
                         relayPinHigh = json.optInt("relay_pin", 1) != 0,
                         buzzerActive = json.optBoolean("buzzer_active", false),
                         pumpRunSec = json.optDouble("pump_run_s", 0.0).toFloat(),
@@ -345,6 +346,7 @@ class Esp32WebSocketClient(
             put("invert_left", settings.invertLeftMotors)
             put("invert_right", settings.invertRightMotors)
             put("swap_channels", settings.swapMotorChannels)
+            put("turn_logic", settings.turningLogic.wireValue)
             put("retreat_ms", settings.retreatDurationMs)
             put("heartbeat_ms", settings.heartbeatTimeoutMs)
             put("relay_active_low", settings.relayActiveLow)

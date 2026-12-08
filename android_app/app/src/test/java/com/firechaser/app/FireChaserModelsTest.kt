@@ -2,6 +2,7 @@ package com.firechaser.app
 
 import com.firechaser.app.model.AppSettings
 import com.firechaser.app.model.RobotTelemetry
+import com.firechaser.app.model.TurningLogic
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -39,5 +40,17 @@ class FireChaserModelsTest {
         assertEquals(81, defaults.websocketPort)
         assertEquals("192.168.4.1", defaults.fallbackHost)
         assertEquals(45, defaults.pumpMaxRunSec)
+        assertEquals(TurningLogic.DIFF_ARC, defaults.turningLogic)
+    }
+
+    @Test
+    fun turningLogic_fromWireResolvesAllProfilesAndFallsBackSafely() {
+        assertEquals(TurningLogic.DIFF_ARC, TurningLogic.fromWire("DIFF_ARC"))
+        assertEquals(TurningLogic.PIVOT_COAST, TurningLogic.fromWire("PIVOT_COAST"))
+        assertEquals(TurningLogic.PIVOT_BRAKE, TurningLogic.fromWire("PIVOT_BRAKE"))
+        assertEquals(TurningLogic.WIGGLE_KTURN, TurningLogic.fromWire("WIGGLE_KTURN"))
+        assertEquals(TurningLogic.SKID_SPIN, TurningLogic.fromWire("SKID_SPIN"))
+        assertEquals(TurningLogic.DIFF_ARC, TurningLogic.fromWire("UNKNOWN_VALUE"))
+        assertEquals(TurningLogic.DIFF_ARC, TurningLogic.fromWire(null))
     }
 }
