@@ -41,6 +41,7 @@ fun ControllerScreen(
     val connStatus by viewModel.connectionStatus.collectAsState()
     val diagnostics by viewModel.diagnostics.collectAsState()
     val driveState by viewModel.driveState.collectAsState()
+    val servoAngleUi by viewModel.servoAngleUi.collectAsState()
     val syncState by viewModel.configSyncState.collectAsState()
     val settings by viewModel.settings.collectAsState()
 
@@ -96,8 +97,12 @@ fun ControllerScreen(
                     modifier = Modifier.weight(1f),
                     telemetry = telemetry,
                     driveState = driveState,
+                    servoAngleUi = servoAngleUi,
                     onTogglePump = { viewModel.togglePump() },
-                    onServoAngleChange = { viewModel.setServoAngle(it) }
+                    onServoAngleChange = { viewModel.onServoSliderChange(it) },
+                    onServoAngleFinished = { viewModel.onServoSliderFinished() },
+                    onCenterServo = { viewModel.centerServo() },
+                    onToggleServoSweep = { viewModel.toggleServoSweep() }
                 )
 
                 RightSteeringPanel(
@@ -507,8 +512,12 @@ private fun CenterTacticalConsole(
     modifier: Modifier = Modifier,
     telemetry: RobotTelemetry,
     driveState: DriveDirectionState,
+    servoAngleUi: Int,
     onTogglePump: () -> Unit,
-    onServoAngleChange: (Int) -> Unit
+    onServoAngleChange: (Int) -> Unit,
+    onServoAngleFinished: () -> Unit,
+    onCenterServo: () -> Unit,
+    onToggleServoSweep: () -> Unit
 ) {
     Surface(
         modifier = modifier.fillMaxHeight(),
@@ -654,32 +663,59 @@ private fun CenterTacticalConsole(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Nozzle Aim",
+                            text = if (telemetry.isServoSweeping) "Nozzle Sweep" else "Nozzle Aim",
                             fontSize = 11.sp,
-                            color = ThemeTokens.TextSecondary
+                            color = if (telemetry.isServoSweeping) ThemeTokens.AccentCyan else ThemeTokens.TextSecondary
                         )
                         Text(
-                            text = "${telemetry.servoAngle}Â°",
+                            text = "${servoAngleUi}\u00B0",
                             style = ThemeTokens.MonoValue,
                             color = ThemeTokens.AccentCyan
                         )
                     }
                     Slider(
-                        value = telemetry.servoAngle.toFloat().coerceIn(45f, 135f),
+                        value = servoAngleUi.toFloat().coerceIn(
+                            RobotTelemetry.SERVO_MIN_ANGLE.toFloat(),
+                            RobotTelemetry.SERVO_MAX_ANGLE.toFloat()
+                        ),
                         onValueChange = { onServoAngleChange(it.roundToInt()) },
-                        valueRange = 45f..135f,
+                        onValueChangeFinished = onServoAngleFinished,
+                        valueRange = RobotTelemetry.SERVO_MIN_ANGLE.toFloat()..RobotTelemetry.SERVO_MAX_ANGLE.toFloat(),
                         modifier = Modifier.height(28.dp)
                     )
                 }
 
                 FilledTonalButton(
-                    onClick = { onServoAngleChange(90) },
+                    onClick = onCenterServo,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = ThemeTokens.SurfaceElevated
                     )
                 ) {
-                    Text("90Â°", color = ThemeTokens.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("90\u00B0", color = ThemeTokens.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = onToggleServoSweep,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (telemetry.isServoSweeping) ThemeTokens.AccentCyan else ThemeTokens.SurfaceElevated
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = "Toggle Nozzle Sweep",
+                        tint = if (telemetry.isServoSweeping) ThemeTokens.SurfaceBg else ThemeTokens.TextPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "SWEEP",
+                        color = if (telemetry.isServoSweeping) ThemeTokens.SurfaceBg else ThemeTokens.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

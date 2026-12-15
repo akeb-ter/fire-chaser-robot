@@ -263,7 +263,8 @@ private fun ActuatorsDebugTable(telemetry: RobotTelemetry, settings: AppSettings
                 ("GPIO 21" to 1.0f) to ThemeTokens.TextSecondary,
                 ("${telemetry.servoAngle} deg" to 1.0f) to ThemeTokens.AccentCyan,
                 ("45-135 deg" to 1.0f) to ThemeTokens.TextMuted,
-                ("READY" to 0.9f) to ThemeTokens.AccentSafe
+                ((if (telemetry.isServoSweeping) "SWEEPING" else "HOLD") to 0.9f) to
+                    if (telemetry.isServoSweeping) ThemeTokens.AccentCyan else ThemeTokens.AccentSafe
             )
         )
         TableDataRow(

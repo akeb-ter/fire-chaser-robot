@@ -53,4 +53,14 @@ class FireChaserModelsTest {
         assertEquals(TurningLogic.DIFF_ARC, TurningLogic.fromWire("UNKNOWN_VALUE"))
         assertEquals(TurningLogic.DIFF_ARC, TurningLogic.fromWire(null))
     }
+
+    @Test
+    fun robotTelemetry_servoDefaultsAndAngleClamping() {
+        val defaults = RobotTelemetry()
+        assertEquals(90, defaults.servoAngle)
+        assertFalse(defaults.isServoSweeping)
+        assertEquals(45, RobotTelemetry.clampServoAngle(0))
+        assertEquals(90, RobotTelemetry.clampServoAngle(90))
+        assertEquals(135, RobotTelemetry.clampServoAngle(180))
+    }
 }

@@ -66,7 +66,8 @@ data class RobotTelemetry(
     val flameClosePinHigh: Boolean = true,
     val smokeLevel: Int = 0,
     val isPumpActive: Boolean = false,
-    val servoAngle: Int = 90,
+    val servoAngle: Int = SERVO_CENTER_ANGLE,
+    val isServoSweeping: Boolean = false,
     val fireDurationSec: Float = 0.0f,
     val isAlarmTriggered: Boolean = false,
     val escalation: String = "OPTION_1",
@@ -90,6 +91,14 @@ data class RobotTelemetry(
     val in2High: Boolean get() = (inPinsMask and 2) != 0
     val in3High: Boolean get() = (inPinsMask and 4) != 0
     val in4High: Boolean get() = (inPinsMask and 8) != 0
+
+    companion object {
+        const val SERVO_MIN_ANGLE = 45
+        const val SERVO_CENTER_ANGLE = 90
+        const val SERVO_MAX_ANGLE = 135
+
+        fun clampServoAngle(angle: Int): Int = angle.coerceIn(SERVO_MIN_ANGLE, SERVO_MAX_ANGLE)
+    }
 }
 
 data class DriveDirectionState(

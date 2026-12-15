@@ -72,6 +72,9 @@ bool manualPumpOverride = false;
 unsigned long pumpStartTime = 0;
 int currentServoAngle = SERVO_CENTER_ANGLE;
 bool servoSweepingRight = true;
+bool manualServoSweep = false;
+bool servoManualOverride = false;
+bool lastAnyFireSeen = false;
 bool isAlarmTriggered = false;
 bool isAlarmSilenced = false;
 int8_t appliedLeftDir = 0;
@@ -83,6 +86,7 @@ unsigned long fireStartTime = 0;
 float fireDurationSec = 0.0f;
 unsigned long lastTelemetryTime = 0;
 unsigned long lastServoStepTime = 0;
+unsigned long lastServoTelemetryMs = 0;
 unsigned long lastHeartbeatTime = 0;
 unsigned long lastBuzzerToggleTime = 0;
 bool buzzerState = false;
@@ -324,7 +328,8 @@ void setupActuators() {
     ESP32PWM::allocateTimer(1);
     nozzleServo.setPeriodHertz(50);
     nozzleServo.attach(PIN_SERVO_NOZZLE, 500, 2500);
-    nozzleServo.write(SERVO_CENTER_ANGLE);
+    currentServoAngle = SERVO_CENTER_ANGLE;
+    nozzleServo.write(currentServoAngle);
 }
 
 void checkPumpSafetyCutoff() {
@@ -337,12 +342,21 @@ void checkPumpSafetyCutoff() {
     }
 }
 
-void updateServoNozzleSweep() {
-    if (!isPumpActive && currentMode != MODE_MANUAL) {
-        if (currentServoAngle != SERVO_CENTER_ANGLE) {
-            currentServoAngle = SERVO_CENTER_ANGLE;
-            nozzleServo.write(currentServoAngle);
-        }
+void setServoAngleDirect(int angle) {
+    currentServoAngle = constrain(angle, SERVO_MIN_ANGLE, SERVO_MAX_ANGLE);
+    nozzleServo.write(currentServoAngle);
+}
+
+bool isServoActivelySweeping(bool anyFireSeen) {
+    if (manualServoSweep) return true;
+    if (currentMode != MODE_AUTO || servoManualOverride) return false;
+    if (currentState == STATE_EXTINGUISHING) return true;
+    if (currentState == STATE_ALARM && cfg.escalation == ESCALATION_OPTION_1 && anyFireSeen) return true;
+    return false;
+}
+
+void updateServoController(bool anyFireSeen) {
+    if (!isServoActivelySweeping(anyFireSeen)) {
         return;
     }
 
@@ -391,6 +405,11 @@ void readSensors() {
     smokeLevel         = analogRead(PIN_SMOKE_MQ2);
     flameClosePinHigh  = (digitalRead(PIN_FLAME_CLOSE) == HIGH);
     flameCloseDetected = cfg.flameCloseActiveLow ? !flameClosePinHigh : flameClosePinHigh;
+
+    bool flameDetected = (flameLeft < FLAME_DETECT_THRESH ||
+                          flameCenter < FLAME_DETECT_THRESH ||
+                          flameRight < FLAME_DETECT_THRESH);
+    lastAnyFireSeen = flameDetected || flameCloseDetected;
 }
 
 // =========================================================================
@@ -415,6 +434,7 @@ void runAutonomousStateMachine() {
 
             if (flameCloseDetected) {
                 manualPumpOverride = false;
+                servoManualOverride = false;
                 currentState = STATE_EXTINGUISHING;
                 fireStartTime = millis();
                 setWaterPump(true);
@@ -432,6 +452,7 @@ void runAutonomousStateMachine() {
             // Only stop and spray once the dedicated low-sensitivity close-range sensor triggers
             if (flameCloseDetected) {
                 stopMotors();
+                servoManualOverride = false;
                 currentState = STATE_EXTINGUISHING;
                 fireStartTime = millis();
                 setWaterPump(true);
@@ -449,13 +470,16 @@ void runAutonomousStateMachine() {
         case STATE_EXTINGUISHING:
             stopMotors();
             setWaterPump(true);
-            updateServoNozzleSweep();
 
             fireDurationSec = (millis() - fireStartTime) / 1000.0f;
 
             // Keep spraying until both the close sensor AND L/C/R array confirm fire is out
             if (!anyFireSeen) {
                 manualPumpOverride = false;
+                servoManualOverride = false;
+                if (!manualServoSweep) {
+                    setServoAngleDirect(SERVO_CENTER_ANGLE);
+                }
                 setWaterPump(false);
                 currentState = STATE_IDLE_SCAN;
                 break;
@@ -468,6 +492,10 @@ void runAutonomousStateMachine() {
 
                 if (cfg.escalation == ESCALATION_OPTION_2) {
                     manualPumpOverride = false;
+                    servoManualOverride = false;
+                    if (!manualServoSweep) {
+                        setServoAngleDirect(SERVO_CENTER_ANGLE);
+                    }
                     setWaterPump(false);
                     currentState = STATE_RETREATING;
                     retreatStartTime = millis();
@@ -491,9 +519,11 @@ void runAutonomousStateMachine() {
             if (cfg.escalation == ESCALATION_OPTION_1) {
                 if (anyFireSeen) {
                     setWaterPump(true);
-                    updateServoNozzleSweep();
                 } else {
                     setWaterPump(false);
+                    if (!manualServoSweep && !servoManualOverride) {
+                        setServoAngleDirect(SERVO_CENTER_ANGLE);
+                    }
                 }
             } else {
                 setWaterPump(false);
@@ -635,8 +665,9 @@ void broadcastTelemetry() {
     doc["flame_close"]      = flameCloseDetected;
     doc["flame_close_pin"]  = flameClosePinHigh ? 1 : 0;
     doc["smoke"]            = smokeLevel;
-    doc["pump"]       = isPumpActive;
-    doc["servo"]      = currentServoAngle;
+    doc["pump"]        = isPumpActive;
+    doc["servo"]       = currentServoAngle;
+    doc["servo_sweep"] = isServoActivelySweeping(lastAnyFireSeen);
     doc["fire_dur"]   = roundf(fireDurationSec * 10.0f) / 10.0f;
     doc["alarm"]      = isAlarmTriggered;
     doc["escalation"] = (cfg.escalation == ESCALATION_OPTION_1) ? "OPTION_1" : "OPTION_2";
@@ -696,11 +727,16 @@ void handleWebSocketMessage(uint8_t num, uint8_t *payload, size_t length) {
             currentMode = MODE_MANUAL;
             currentState = STATE_MANUAL;
             isAlarmSilenced = true;
+            manualServoSweep = false;
+            servoManualOverride = false;
             lastHeartbeatTime = millis();
         } else {
             currentMode = MODE_AUTO;
             currentState = STATE_IDLE_SCAN;
             isAlarmTriggered = false;
+            manualServoSweep = false;
+            servoManualOverride = false;
+            setServoAngleDirect(SERVO_CENTER_ANGLE);
         }
         manualFwd = manualBack = manualLeft = manualRight = false;
         stopMotors();
@@ -714,8 +750,23 @@ void handleWebSocketMessage(uint8_t num, uint8_t *payload, size_t length) {
     }
     else if (strcmp(cmd, "servo") == 0) {
         int angle = doc["angle"] | SERVO_CENTER_ANGLE;
-        currentServoAngle = constrain(angle, SERVO_MIN_ANGLE, SERVO_MAX_ANGLE);
-        nozzleServo.write(currentServoAngle);
+        manualServoSweep = false;
+        servoManualOverride = true;
+        setServoAngleDirect(angle);
+        unsigned long now = millis();
+        if (now - lastServoTelemetryMs >= 50) {
+            lastServoTelemetryMs = now;
+            broadcastTelemetry();
+        }
+    }
+    else if (strcmp(cmd, "servo_sweep") == 0) {
+        bool enabled = doc["enabled"] | false;
+        manualServoSweep = enabled;
+        servoManualOverride = !enabled && (currentMode == MODE_AUTO && (currentState == STATE_EXTINGUISHING || currentState == STATE_ALARM));
+        if (enabled) {
+            lastServoStepTime = millis();
+        }
+        broadcastTelemetry();
     }
     else if (strcmp(cmd, "settings") == 0) {
         bool netChanged = false;
@@ -844,6 +895,7 @@ void loop() {
         runManualControl();
         updateBuzzerAlarm();
     }
+    updateServoController(lastAnyFireSeen);
 
     // Re-check STA Wi-Fi reconnect if configured
     if (cfg.staSsid.length() > 0 && WiFi.status() != WL_CONNECTED) {

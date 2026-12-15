@@ -270,7 +270,8 @@ class Esp32WebSocketClient(
                         flameClosePinHigh = json.optInt("flame_close_pin", 1) != 0,
                         smokeLevel = json.optInt("smoke", 0),
                         isPumpActive = json.optBoolean("pump", false),
-                        servoAngle = json.optInt("servo", 90),
+                        servoAngle = RobotTelemetry.clampServoAngle(json.optInt("servo", RobotTelemetry.SERVO_CENTER_ANGLE)),
+                        isServoSweeping = json.optBoolean("servo_sweep", false),
                         fireDurationSec = json.optDouble("fire_dur", 0.0).toFloat(),
                         isAlarmTriggered = json.optBoolean("alarm", false),
                         escalation = json.optString("escalation", "OPTION_1"),
@@ -331,10 +332,19 @@ class Esp32WebSocketClient(
         sendText(json.toString())
     }
 
-    fun sendServoAngle(angle: Int) {
+    fun sendServoAngle(angle: Int, skipLog: Boolean = false) {
+        val clamped = RobotTelemetry.clampServoAngle(angle)
         val json = JSONObject().apply {
             put("cmd", "servo")
-            put("angle", angle)
+            put("angle", clamped)
+        }
+        sendText(json.toString(), skipLog = skipLog)
+    }
+
+    fun sendServoSweep(enabled: Boolean) {
+        val json = JSONObject().apply {
+            put("cmd", "servo_sweep")
+            put("enabled", enabled)
         }
         sendText(json.toString())
     }

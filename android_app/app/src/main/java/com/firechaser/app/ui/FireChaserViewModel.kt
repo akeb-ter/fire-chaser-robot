@@ -32,6 +32,14 @@ class FireChaserViewModel(application: Application) : AndroidViewModel(applicati
     private val _driveState = MutableStateFlow(DriveDirectionState())
     val driveState: StateFlow<DriveDirectionState> = _driveState.asStateFlow()
 
+    private val _servoAngleUi = MutableStateFlow(RobotTelemetry.SERVO_CENTER_ANGLE)
+    val servoAngleUi: StateFlow<Int> = _servoAngleUi.asStateFlow()
+
+    private var isServoDragging = false
+    private var servoSyncHoldUntilMs = 0L
+    private var lastServoTxMs = 0L
+    private var lastSentServoAngle = -1
+
     private var driveStreamingJob: Job? = null
     private var connectJob: Job? = null
     private var syncTimeoutJob: Job? = null
@@ -54,6 +62,14 @@ class FireChaserViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             webSocketClient.syncedConfig.collect { (msgType, json) ->
                 applySyncedConfigFromEsp32(msgType, json)
+            }
+        }
+
+        viewModelScope.launch {
+            telemetry.collect { t ->
+                if (!isServoDragging && System.currentTimeMillis() >= servoSyncHoldUntilMs) {
+                    _servoAngleUi.value = RobotTelemetry.clampServoAngle(t.servoAngle)
+                }
             }
         }
     }
@@ -279,8 +295,42 @@ class FireChaserViewModel(application: Application) : AndroidViewModel(applicati
         webSocketClient.sendPumpToggle(nextState)
     }
 
-    fun setServoAngle(angle: Int) {
-        webSocketClient.sendServoAngle(angle)
+    fun onServoSliderChange(angle: Int) {
+        val clamped = RobotTelemetry.clampServoAngle(angle)
+        isServoDragging = true
+        _servoAngleUi.value = clamped
+
+        val now = System.currentTimeMillis()
+        if (clamped != lastSentServoAngle && (now - lastServoTxMs) >= 50L) {
+            lastServoTxMs = now
+            lastSentServoAngle = clamped
+            webSocketClient.sendServoAngle(clamped, skipLog = true)
+        }
+    }
+
+    fun onServoSliderFinished() {
+        val finalAngle = RobotTelemetry.clampServoAngle(_servoAngleUi.value)
+        isServoDragging = false
+        servoSyncHoldUntilMs = System.currentTimeMillis() + 300L
+        lastServoTxMs = System.currentTimeMillis()
+        lastSentServoAngle = finalAngle
+        webSocketClient.sendServoAngle(finalAngle, skipLog = false)
+    }
+
+    fun centerServo() {
+        val center = RobotTelemetry.SERVO_CENTER_ANGLE
+        isServoDragging = false
+        _servoAngleUi.value = center
+        servoSyncHoldUntilMs = System.currentTimeMillis() + 300L
+        lastServoTxMs = System.currentTimeMillis()
+        lastSentServoAngle = center
+        webSocketClient.sendServoAngle(center, skipLog = false)
+    }
+
+    fun toggleServoSweep() {
+        isServoDragging = false
+        servoSyncHoldUntilMs = 0L
+        webSocketClient.sendServoSweep(!telemetry.value.isServoSweeping)
     }
 
     fun takeManualControl() {
